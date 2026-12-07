@@ -22,11 +22,11 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
-    "start:inspector": "npm run build && npx @modelcontextprotocol/inspector node dist/index.js",
+    "start:inspector": "npm run build:dist && npx @modelcontextprotocol/inspector node dist/index.js",
     "clean": "rm -rf dist/*",
     "build:esm": "tsc -p tsconfig.build.json",
     "build:esm:mcpb": "tsc -p tsconfig.build-mcpb.json",
-    "build": "npm run clean && npm run build:esm && chmod +x dist/cli.js",
+    "build:dist": "npm run clean && npm run build:esm && chmod +x dist/cli.js",
     "validate:mcpb": "mcpb validate manifest.json",
     "clean:mcpb": "npm run clean && rm -rf mcpb-contents/*",
     "deps:mcpb": "cp manifest.json package.json package-lock.json mcpb-contents/ && cd mcpb-contents && npm ci --omit=dev && rm package-lock.json",
@@ -36,8 +36,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "npx vitest --config ./vitest.config.ts --project unit",
     "test:evaluation": "npx vitest --config ./vitest.config.ts --project evaluation",
-    "prepublishOnly": "npm run test && npm run build",
-    "test:pack": "npm run build && npm pack --pack-destination ./dist"
+    "prepublishOnly": "npm run test && npm run build:dist",
+    "test:pack": "npm run build:dist && npm pack --pack-destination ./dist"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

@@ -62,3 +62,15 @@ export function createConfigRetriever(env: NodeJS.ProcessEnv): ConfigRetriever {
     },
   };
 }
+
+/**
+ * The `_meta` key under which a tool result reports a structured error verdict
+ * (e.g. `"not_found"`), read from `ERROR_KIND_META_KEY`. Unset or empty means
+ * results carry no verdict, so their output is unchanged.
+ */
+export function readErrorKindMetaKey(
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  const key = env.ERROR_KIND_META_KEY?.trim();
+  return key ? key : undefined;
+}

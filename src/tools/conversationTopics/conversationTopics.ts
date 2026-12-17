@@ -6,7 +6,9 @@ import type {
 import { z } from "zod";
 import { createTool, type ToolFactory } from "../utils/createTool.js";
 import { errorResult } from "../utils/errorResult.js";
+import { isNotFoundError } from "../utils/genesys/isNotFoundError.js";
 import { isUnauthorisedError } from "../utils/genesys/isUnauthorisedError.js";
+import { notFoundResult } from "../utils/notFoundResult.js";
 import { chunks } from "./chunks.js";
 
 export interface ToolDependencies {
@@ -19,6 +21,8 @@ export interface ToolDependencies {
     | "getAnalyticsConversationDetails"
     | "postAnalyticsTranscriptsAggregatesQuery"
   >;
+  /** `_meta` key for the not-found verdict; unset leaves results untagged. */
+  readonly errorKindMetaKey?: string;
 }
 
 const MAX_IDS_ALLOWED_BY_API = 50;
@@ -35,7 +39,7 @@ const paramsSchema = z.object({
 export const conversationTopics: ToolFactory<
   ToolDependencies,
   typeof paramsSchema
-> = ({ speechTextAnalyticsApi, analyticsApi }) =>
+> = ({ speechTextAnalyticsApi, analyticsApi, errorKindMetaKey }) =>
   createTool({
     schema: {
       name: "conversation_topics",
@@ -55,7 +59,9 @@ export const conversationTopics: ToolFactory<
           ? "Failed to retrieve conversation topics: Unauthorised access. Please check API credentials or permissions"
           : `Failed to retrieve conversation topics: ${error instanceof Error ? error.message : JSON.stringify(error)}`;
 
-        return errorResult(errorMessage);
+        return isNotFoundError(error)
+          ? notFoundResult(errorMessage, errorKindMetaKey)
+          : errorResult(errorMessage);
       }
 
       if (

@@ -9,6 +9,7 @@ import { createTool, type ToolFactory } from "../utils/createTool.js";
 import { errorResult } from "../utils/errorResult.js";
 import { isNotFoundError } from "../utils/genesys/isNotFoundError.js";
 import { isUnauthorisedError } from "../utils/genesys/isUnauthorisedError.js";
+import { notFoundResult } from "../utils/notFoundResult.js";
 import { formatTimeUtteranceStarted } from "./formatTimeUtteranceStarted.js";
 import type {
   Participant,
@@ -26,6 +27,8 @@ export interface ToolDependencies {
   readonly fetchUrl: (
     url: string | URL | Request,
   ) => Promise<Pick<Response, "json">>;
+  /** `_meta` key for the not-found verdict; unset leaves results untagged. */
+  readonly errorKindMetaKey?: string;
 }
 
 function waitSeconds(seconds: number): Promise<void> {
@@ -110,7 +113,7 @@ const paramsSchema = z.object({
 export const conversationTranscription: ToolFactory<
   ToolDependencies,
   typeof paramsSchema
-> = ({ recordingApi, speechTextAnalyticsApi, fetchUrl }) =>
+> = ({ recordingApi, speechTextAnalyticsApi, fetchUrl, errorKindMetaKey }) =>
   createTool({
     schema: {
       name: "conversation_transcript",
@@ -196,17 +199,21 @@ export const conversationTranscription: ToolFactory<
         transcriptionsForRecordings.push(transcript);
       }
 
+      // Every leg was answered and none has a transcript: the transcript does
+      // not exist (yet), which is an answer, not a failure to reach Genesys.
       if (transcriptionsForRecordings.length === 0) {
         if (firstNotFoundError !== undefined) {
           const error = firstNotFoundError;
-          return errorResult(
+          return notFoundResult(
             `Failed to retrieve transcript: ${error instanceof Error ? error.message : JSON.stringify(error)}`,
+            errorKindMetaKey,
           );
         }
 
         if (recordingsWithoutUrl > 0) {
-          return errorResult(
+          return notFoundResult(
             "URL for transcript was not provided for conversation",
+            errorKindMetaKey,
           );
         }
       }

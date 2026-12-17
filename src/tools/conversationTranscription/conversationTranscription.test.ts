@@ -4,6 +4,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { MockedObjectDeep } from "@vitest/spy";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { errorResult } from "../utils/errorResult.js";
 import {
   conversationTranscription,
   type ToolDependencies,
@@ -30,6 +31,7 @@ describe("Conversation Transcription Tool", () => {
           >(),
       },
       fetchUrl: vi.fn<ToolDependencies["fetchUrl"]>(),
+      errorKindMetaKey: undefined,
     };
 
     const toolDefinition = conversationTranscription(toolDeps);
@@ -436,6 +438,132 @@ describe("Conversation Transcription Tool", () => {
         ],
       });
       expect(getTranscriptUrl()).toHaveBeenCalledOnce();
+    });
+
+    describe("not-found verdict", () => {
+      const META_KEY = "example.test/errorKind";
+
+      async function callTool(
+        conversationId: string,
+        errorKindMetaKey: string | undefined,
+      ) {
+        const toolDefinition = conversationTranscription({
+          ...toolDeps,
+          errorKindMetaKey,
+        });
+        const server = new McpServer({ name: "TestServer", version: "test" });
+        server.tool(
+          toolDefinition.schema.name,
+          toolDefinition.schema.description,
+          toolDefinition.schema.paramsSchema.shape,
+          toolDefinition.schema.annotations,
+          toolDefinition.call,
+        );
+        const [serverTransport, clientTransport] =
+          InMemoryTransport.createLinkedPair();
+        await server.connect(serverTransport);
+        const keyedClient = new Client({ name: "test", version: "1.0.0" });
+        await keyedClient.connect(clientTransport);
+
+        return keyedClient.callTool({
+          name: toolDefinition.schema.name,
+          arguments: { conversationId },
+        });
+      }
+
+      test("tagged not_found when every leg answers 404 and the key is set", async () => {
+        const firstSessionId = randomUUID();
+        toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
+          { sessionId: firstSessionId },
+          { sessionId: randomUUID() },
+        ]);
+        getTranscriptUrl().mockImplementation(
+          async (_conversationId, sessionId) => {
+            throw notFoundError(sessionId);
+          },
+        );
+
+        await expect(callTool(randomUUID(), META_KEY)).resolves.toStrictEqual({
+          ...errorResult(
+            `Failed to retrieve transcript: ${JSON.stringify(notFoundError(firstSessionId))}`,
+          ),
+          _meta: { [META_KEY]: "not_found" },
+        });
+      });
+
+      test("identical to errorResult when every leg answers 404 and the key is unset", async () => {
+        const firstSessionId = randomUUID();
+        toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
+          { sessionId: firstSessionId },
+        ]);
+        getTranscriptUrl().mockImplementation(
+          async (_conversationId, sessionId) => {
+            throw notFoundError(sessionId);
+          },
+        );
+
+        await expect(callTool(randomUUID(), undefined)).resolves.toStrictEqual(
+          errorResult(
+            `Failed to retrieve transcript: ${JSON.stringify(notFoundError(firstSessionId))}`,
+          ),
+        );
+      });
+
+      test("tagged not_found when no leg gives a transcript URL and the key is set", async () => {
+        toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
+          { sessionId: randomUUID() },
+        ]);
+        getTranscriptUrl().mockResolvedValue({});
+
+        await expect(callTool(randomUUID(), META_KEY)).resolves.toStrictEqual({
+          ...errorResult(
+            "URL for transcript was not provided for conversation",
+          ),
+          _meta: { [META_KEY]: "not_found" },
+        });
+      });
+
+      test("a failure other than not found is never tagged", async () => {
+        toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
+          { sessionId: randomUUID() },
+        ]);
+        getTranscriptUrl().mockRejectedValue({
+          message: "Internal server error",
+          code: "internal.server.error",
+          status: 500,
+        });
+
+        const result = await callTool(randomUUID(), META_KEY);
+
+        expect(result.isError).toBe(true);
+        expect(result._meta).toBeUndefined();
+      });
+
+      test("one leg 404 and one leg with a transcript is a success with no tag", async () => {
+        const stationSessionId = randomUUID();
+        toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
+          { sessionId: stationSessionId },
+          { sessionId: randomUUID() },
+        ]);
+        getTranscriptUrl().mockImplementation(
+          async (_conversationId, sessionId) => {
+            if (sessionId === stationSessionId) {
+              throw notFoundError(stationSessionId);
+            }
+            return { url: "https://test.test/trunk-transcript" };
+          },
+        );
+        toolDeps.fetchUrl.mockResolvedValue({
+          json: vi
+            .fn<() => Promise<TranscriptResponseFormat>>()
+            .mockResolvedValue(trunkTranscript),
+        });
+
+        const result = await callTool(randomUUID(), META_KEY);
+
+        expect(result.isError).toBeUndefined();
+        expect(result._meta).toBeUndefined();
+      });
     });
   });
 });

@@ -3,7 +3,10 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { LRUCache } from "lru-cache";
 import platformClient from "purecloud-platform-client-v2";
 import { OAuthClientCredentialsWrapper } from "./auth/OAuthClientCredentialsWrapper.js";
-import { createConfigRetriever } from "./createConfigRetriever.js";
+import {
+  createConfigRetriever,
+  readErrorKindMetaKey,
+} from "./createConfigRetriever.js";
 import { conversationSentiment } from "./tools/conversationSentiment/conversationSentiment.js";
 import { conversationTopics } from "./tools/conversationTopics/conversationTopics.js";
 import { conversationTranscription } from "./tools/conversationTranscription/conversationTranscription.js";
@@ -17,6 +20,8 @@ import { sampleConversationsByQueue } from "./tools/sampleConversationsByQueue/s
 import { searchQueues } from "./tools/searchQueues.js";
 import { searchVoiceConversations } from "./tools/searchVoiceConversations.js";
 import { voiceCallQuality } from "./tools/voiceCallQuality/voiceCallQuality.js";
+
+const errorKindMetaKey = readErrorKindMetaKey(process.env);
 
 const withAuth = OAuthClientCredentialsWrapper(
   createConfigRetriever(process.env),
@@ -107,6 +112,7 @@ server.registerTool(
 const conversationTopicsTool = conversationTopics({
   speechTextAnalyticsApi,
   analyticsApi,
+  errorKindMetaKey,
 });
 server.registerTool(
   conversationTopicsTool.schema.name,
@@ -135,6 +141,7 @@ const conversationTranscriptTool = conversationTranscription({
   recordingApi,
   speechTextAnalyticsApi,
   fetchUrl: fetch,
+  errorKindMetaKey,
 });
 server.registerTool(
   conversationTranscriptTool.schema.name,

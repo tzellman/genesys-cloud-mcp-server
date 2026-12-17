@@ -9,6 +9,7 @@ import type {
 
 import type { MockedObjectDeep } from "@vitest/spy";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { errorResult } from "../utils/errorResult.js";
 import {
   conversationTopics,
   type ToolDependencies,
@@ -37,6 +38,7 @@ describe("Conversation Topics Tool", () => {
             ToolDependencies["analyticsApi"]["postAnalyticsTranscriptsAggregatesQuery"]
           >(),
       },
+      errorKindMetaKey: undefined,
     };
 
     const toolDefinition = conversationTopics(toolDeps);
@@ -154,6 +156,81 @@ describe("Conversation Topics Tool", () => {
           }),
         },
       ],
+    });
+  });
+
+  describe("not-found verdict", () => {
+    const META_KEY = "example.test/errorKind";
+    const notFoundError = {
+      message: "Conversation not found",
+      code: "not.found",
+      status: 404,
+    };
+
+    async function callTool(
+      conversationId: string,
+      errorKindMetaKey: string | undefined,
+    ) {
+      const toolDefinition = conversationTopics({
+        ...toolDeps,
+        errorKindMetaKey,
+      });
+      const server = new McpServer({ name: "TestServer", version: "test" });
+      server.tool(
+        toolDefinition.schema.name,
+        toolDefinition.schema.description,
+        toolDefinition.schema.paramsSchema.shape,
+        toolDefinition.schema.annotations,
+        toolDefinition.call,
+      );
+      const [serverTransport, clientTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      const keyedClient = new Client({ name: "test", version: "1.0.0" });
+      await keyedClient.connect(clientTransport);
+
+      return keyedClient.callTool({
+        name: toolDefinition.schema.name,
+        arguments: { conversationId },
+      });
+    }
+
+    test("tagged not_found when the conversation is unknown and the key is set", async () => {
+      toolDeps.analyticsApi.getAnalyticsConversationDetails.mockRejectedValue(
+        notFoundError,
+      );
+
+      await expect(callTool(randomUUID(), META_KEY)).resolves.toStrictEqual({
+        ...errorResult(
+          `Failed to retrieve conversation topics: ${JSON.stringify(notFoundError)}`,
+        ),
+        _meta: { [META_KEY]: "not_found" },
+      });
+    });
+
+    test("identical to errorResult when the conversation is unknown and the key is unset", async () => {
+      toolDeps.analyticsApi.getAnalyticsConversationDetails.mockRejectedValue(
+        notFoundError,
+      );
+
+      await expect(callTool(randomUUID(), undefined)).resolves.toStrictEqual(
+        errorResult(
+          `Failed to retrieve conversation topics: ${JSON.stringify(notFoundError)}`,
+        ),
+      );
+    });
+
+    test("a failure other than not found is never tagged", async () => {
+      toolDeps.analyticsApi.getAnalyticsConversationDetails.mockRejectedValue({
+        message: "Internal server error",
+        code: "internal.server.error",
+        status: 500,
+      });
+
+      const result = await callTool(randomUUID(), META_KEY);
+
+      expect(result.isError).toBe(true);
+      expect(result._meta).toBeUndefined();
     });
   });
 });

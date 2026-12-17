@@ -523,6 +523,55 @@ describe("Conversation Transcription Tool", () => {
         });
       });
 
+      test("tagged not_found when the recordings lookup answers 404 and the key is set", async () => {
+        const recordingsNotFound = {
+          message: "The requested operation failed with status 404",
+          code: "not.found",
+          status: 404,
+        };
+        toolDeps.recordingApi.getConversationRecordings.mockRejectedValue(
+          recordingsNotFound,
+        );
+
+        await expect(callTool(randomUUID(), META_KEY)).resolves.toStrictEqual({
+          ...errorResult(
+            `Failed to retrieve transcript: ${JSON.stringify(recordingsNotFound)}`,
+          ),
+          _meta: { [META_KEY]: "not_found" },
+        });
+        expect(getTranscriptUrl()).not.toHaveBeenCalled();
+      });
+
+      test("identical to errorResult when the recordings lookup answers 404 and the key is unset", async () => {
+        const recordingsNotFound = {
+          message: "The requested operation failed with status 404",
+          code: "not.found",
+          status: 404,
+        };
+        toolDeps.recordingApi.getConversationRecordings.mockRejectedValue(
+          recordingsNotFound,
+        );
+
+        await expect(callTool(randomUUID(), undefined)).resolves.toStrictEqual(
+          errorResult(
+            `Failed to retrieve transcript: ${JSON.stringify(recordingsNotFound)}`,
+          ),
+        );
+      });
+
+      test("a recordings lookup failure other than not found is never tagged", async () => {
+        toolDeps.recordingApi.getConversationRecordings.mockRejectedValue({
+          message: "Internal server error",
+          code: "internal.server.error",
+          status: 500,
+        });
+
+        const result = await callTool(randomUUID(), META_KEY);
+
+        expect(result.isError).toBe(true);
+        expect(result._meta).toBeUndefined();
+      });
+
       test("a failure other than not found is never tagged", async () => {
         toolDeps.recordingApi.getConversationRecordings.mockResolvedValue([
           { sessionId: randomUUID() },

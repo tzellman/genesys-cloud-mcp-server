@@ -139,7 +139,11 @@ export const conversationTranscription: ToolFactory<
             ? "Failed to retrieve transcript: Unauthorised access. Please check API credentials or permissions"
             : `Failed to retrieve transcript: ${error instanceof Error ? error.message : JSON.stringify(error)}`;
 
-          return errorResult(errorMessage);
+          // A 404 here is Genesys answering that the conversation has no
+          // recordings (yet), e.g. a call still in progress.
+          return isNotFoundError(error)
+            ? notFoundResult(errorMessage, errorKindMetaKey)
+            : errorResult(errorMessage);
         }
 
         if (recordings) {
